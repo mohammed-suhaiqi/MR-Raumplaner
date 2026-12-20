@@ -3,27 +3,49 @@
  * Autoren: Mohammed Al-Suhaiqi, Muneer Al-Shetri
  */
 
+function addFurniture(scene, furniture, { x, y, z, turn = 0, scale = 1, color = null }) {
+  const [width, , depth] = furniture.size;
+  const item = addEntity(scene, { class: 'placed' });
+  item.furniture = furniture;
+  item.object3D.position.set(x, y, z);
+  item.object3D.rotation.y = turn;
+  item.object3D.scale.setScalar(scale);
+  // Der Modellursprung liegt vorne links am Boden, darum um halbe Breite und Tiefe verschieben
+  const model = addEntity(item, {
+    class: 'clickable',
+    'gltf-model': `url(${furniture.model})`,
+    shadow: '',
+    scale: furniture.size.map((meters, i) => meters / furniture.native[i]).join(' '),
+    position: `${-width / 2} 0 ${depth / 2}`
+  });
+  item.furnitureColor = color;
+  model.addEventListener('model-loaded', () => colorFurniture(item, item.furnitureColor));
+}
+
+// color null: Originalfarbe. Das erste Mesh ist die Hauptfläche (beim Sofa der Stoff, sonst das Holz)
+function colorFurniture(item, color) {
+  item.furnitureColor = color;
+  const mesh = item.firstElementChild.getObject3D('mesh')?.getObjectByProperty('isMesh', true);
+  if (!mesh) return;
+  mesh.userData.original ??= mesh.material.color.clone();
+  mesh.material.color.set(color ?? mesh.userData.original);
+}
+
 AFRAME.registerComponent('placement', {
   init() {
     const scene = this.el;
     let selected = FURNITURE[0];
-    let lastPlaced = 0;
 
-    const place = (point) => {
-      // In XR melden Controller-Cursor und Touch-Cursor denselben Trigger zweimal
-      if (performance.now() - lastPlaced < 250) return;
-      lastPlaced = performance.now();
-
-      const [width, , depth] = selected.size;
-      const item = addEntity(scene, { class: 'placed', position: `${point.x} ${point.y} ${point.z}` });
-      // Der Modellursprung liegt vorne links am Boden, darum um halbe Breite und Tiefe verschieben
-      addEntity(item, {
-        class: 'clickable',
-        'gltf-model': `url(${selected.model})`,
-        scale: selected.size.map((meters, i) => meters / selected.native[i]).join(' '),
-        position: `${-width / 2} 0 ${depth / 2}`
-      });
-    };
+    const place = oncePerPress((point) => {
+      // Ist ein Möbelstück ausgewählt, hebt ein Druck auf den Boden nur die Auswahl auf
+      const { manipulation } = scene.components;
+      if (manipulation.selected) {
+        manipulation.select(null);
+        return;
+      }
+      addFurniture(scene, selected, point);
+      scene.emit('furniture-placed');
+    });
 
     // Ziehen zum Umsehen endet auch mit "click": nur ein Klick ohne Bewegung platziert
     let press;
