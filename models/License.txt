@@ -1,23 +1,6 @@
-	
+3D-Modelle und Bodentextur: Poly Haven (https://polyhaven.com), Lizenz CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
 
-	Furniture Kit (2.0)
-
-	Created/distributed by Kenney (www.kenney.nl)
-	Creation date: 20-10-2018 16:21
-
-			------------------------------
-
-	License: (Creative Commons Zero, CC0)
-	http://creativecommons.org/publicdomain/zero/1.0/
-
-	This content is free to use in personal, educational and commercial projects.
-	Support us by crediting Kenney or www.kenney.nl (this is not mandatory)
-
-			------------------------------
-
-	Donate:   http://support.kenney.nl
-	Request:  http://request.kenney.nl
-	Patreon:  http://patreon.com/kenney/
-
-	Follow on Twitter for updates:
-	http://twitter.com/KenneyNL
+Modelle: sofa_02, modern_arm_chair_01, dining_chair_02, dining_table, modern_coffee_table_01,
+wooden_display_shelves_01, drawer_cabinet, modern_wooden_cabinet
+Textur: laminate_floor_02 (floor/floor_diff.jpg)
