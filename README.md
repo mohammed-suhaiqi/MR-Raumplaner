@@ -13,32 +13,45 @@ Android-Smartphone mit ARCore öffnen und **AR** oder **VR** wählen. Am PC läu
 | Möbelstück wählen | Karte anzielen, Trigger | Karte antippen | Karte anklicken |
 | Platzieren | Vorschau auf den Boden richten, Trigger | Boden antippen | Boden anklicken |
 | Auswählen | Möbelstück anzielen, Trigger | antippen | anklicken |
-| Verschieben | Trigger halten und ziehen | halten und ziehen | mit der Maus ziehen |
-| Drehen, Skalieren | Thumbstick oder Regler im Panel | Regler im Panel | Regler im Panel |
-| Farbe, Duplizieren, Entfernen | Panel | Panel | Panel |
-| Rückgängig | Panel | Panel | Panel |
-| Panel verschieben | Griff unter dem Panel ziehen | – | Griff unter dem Panel ziehen |
+| Verschieben | Möbelstück oder Pfeil greifen und ziehen | halten und ziehen | mit der Maus ziehen |
+| Drehen | Menü **Drehen**, am Ring ziehen; oder Thumbstick links/rechts | am Ring ziehen | am Ring ziehen |
+| Größe ändern | Menü **Größe**, an einem Würfel ziehen; oder Thumbstick vor/zurück | am Würfel ziehen | am Würfel ziehen |
+| Farbe, Duplizieren, Entfernen | Menü neben dem Möbelstück | Menü | Menü |
+| Rückgängig | Katalog | Katalog | Katalog |
+| Katalog verschieben | Griff unter dem Katalog ziehen | – | – |
 
-In AR sollte auf der Quest die Raumeinrichtung abgeschlossen sein, damit der Hit-Test den echten Boden erkennt.
+In AR sollte auf der Quest die Raumeinrichtung abgeschlossen sein: Dann erkennt die App Boden und Wände des echten
+Zimmers. Ohne sie gilt der Hit-Test oder die Bodenhöhe des Systems.
 
 ## UI-Konzept
 
-- **Nicht-diegetisches Panel:** Es gehört nicht zum Raum, dreht sich zum Nutzer und wird nie von Möbeln verdeckt.
-  Verlässt es für mehr als eine Sekunde das Sichtfeld, gleitet es zurück. Auf dem Smartphone liegt es am unteren Bildrand.
+Vorbild ist die App „Layout“ der Meta Quest: weiße Maßlinien, blaue Flächen, Griffe in Magenta, dunkle Menüs.
+
+- **Nicht-diegetische Flächen:** Katalog und Menü gehören nicht zum Raum, wenden sich dem Nutzer zu und werden nie von
+  Möbeln verdeckt. Wer sich länger als eine Sekunde vom Katalog abwendet, findet ihn vor sich wieder. Auf dem Smartphone
+  liegt immer nur eine der beiden am Bildrand: das Menü, solange ein Möbelstück ausgewählt ist, sonst der Katalog.
+- **Werkzeuge am Objekt:** Pfeile, Drehring und Würfel sitzen am Möbelstück und sind selbst implementiert. Getroffen
+  wird nach Winkelabstand zum Strahl, darum sind sie auch aus der Ferne leicht zu greifen. Maße stehen direkt daneben.
 - **Ein Strahl je Hand:** Sichtbarer Strahl und Auswahl kommen aus derselben Quelle (`targetRaySpace`). Zittern wird
   gedämpft, und das angezielte Element hält den Strahl leicht fest.
-- **Vorschau:** Vor dem Platzieren zeigt ein durchscheinendes Modell Ort, Größe und Drehung.
-- **Fehler verzeihen:** Entfernen liegt abseits der übrigen Knöpfe, und jede Änderung lässt sich rückgängig machen.
-- **Rückmeldung:** Aufleuchten beim Zielen, kurze Vibration der Controller, weiche Übergänge.
-- **Gleich in AR und VR:** dasselbe Panel mit denselben Funktionen; der aktive Modus steht oben rechts.
+- **Raum als Bezug:** Ein Punktraster (30 cm) liegt auf Boden und Wänden, in AR auf den echten. Der Zeiger liegt auf der
+  getroffenen Fläche. Im virtuellen Zimmer rasten Möbel an Wänden und bei Vielfachen von 45° ein.
+- **Vorschau:** Vor dem Platzieren zeigt ein blaues Modell Ort, Größe und Drehung.
+- **Fehler verzeihen:** Entfernen liegt abseits der Farben, jede Änderung lässt sich rückgängig machen, und neu
+  erschienene Knöpfe reagieren erst nach 0,4 s, damit ein doppelter Druck nichts Falsches trifft.
+- **Rückmeldung:** Aufleuchten beim Zielen, kurze Vibration, leise Töne, weiche Übergänge.
+- **Gleich in AR und VR:** dieselben Flächen mit denselben Funktionen; der aktive Modus steht oben rechts im Katalog, auf dem
+  Smartphone auch im Menü.
 
 ## Aufbau
 
-- `index.html`: Szene
-- `js/room.js`: virtuelles Zimmer und Licht
-- `js/catalog.js`: Möbelkatalog, Laden, Umfärben und Hervorheben
-- `js/input.js`: gemeinsamer Zeiger für Controller, Touch und Maus, Hit-Test
-- `js/panel.js`: Bedienpanel
+- `index.html`: Szene und Startknöpfe
+- `js/look.js`: gemeinsame Gestaltung (Farben, Flächen, Glaskasten, Zeiger, Maßschilder)
+- `js/room.js`: virtuelles Zimmer, erkannte Flächen des echten Zimmers, Licht
+- `js/catalog.js`: Möbelkatalog, Laden, Umfärben, Vorschaubilder
+- `js/gizmo.js`: Pfeile, Drehring, Würfel und Maßlinien am ausgewählten Möbelstück
+- `js/input.js`: gemeinsamer Zeiger für Controller, Hände, Touch und Maus; Hit-Test, Vibration, Töne
+- `js/panel.js`: Katalog und Werkzeugmenü
 - `js/planner.js`: Platzieren, Verschieben, Drehen, Skalieren, Löschen, Rückgängig, Speichern
 - `models/`: glTF-Modelle und Bodentextur
 

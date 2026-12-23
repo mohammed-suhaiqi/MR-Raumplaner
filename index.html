@@ -5,19 +5,73 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>MR-Raumplaner</title>
     <!-- Autoren: Mohammed Al-Suhaiqi, Muneer Al-Shetri -->
+    <style>
+      /* Startknöpfe im Stil der Bedienflächen in der Szene */
+      #start {
+        position: fixed;
+        z-index: 1;
+        top: 20px;
+        left: 0;
+        right: 0;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        pointer-events: none; /* zwischen den Knöpfen bleibt die Szene bedienbar */
+      }
+      #start button {
+        min-height: 56px;
+        padding: 0 24px 0 10px;
+        border: 0;
+        border-radius: 28px;
+        background: rgba(0, 0, 0, 0.82);
+        color: #fff;
+        font: 500 17px/1.2 Inter, Roboto, system-ui, sans-serif;
+        white-space: nowrap;
+        pointer-events: auto;
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+      #start b {
+        display: inline-block;
+        margin-right: 10px;
+        padding: 10px 12px;
+        border-radius: 18px;
+        background: #0064e0;
+        font-weight: 600;
+      }
+      #start button:hover {
+        background: #26282b;
+      }
+      #start button:focus-visible {
+        outline: 3px solid #fff;
+      }
+      /* Ohne Headset würde der VR-Knopf nur auf Vollbild schalten */
+      #start .fullscreen {
+        display: none;
+      }
+    </style>
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <script src="js/look.js"></script>
     <script src="js/room.js"></script>
     <script src="js/catalog.js"></script>
+    <script src="js/gizmo.js"></script>
     <script src="js/input.js"></script>
     <script src="js/panel.js"></script>
     <script src="js/planner.js"></script>
   </head>
   <body>
-    <!-- XRMode: xr zeigt sowohl den AR- als auch den VR-Button an -->
+    <!-- A-Frame blendet jeden Knopf aus, dessen Modus das Gerät nicht unterstützt -->
+    <div id="start">
+      <button id="start-ar" class="a-hidden"><b>AR</b>Mein Zimmer</button>
+      <button id="start-vr" class="a-hidden"><b>VR</b>Virtuelles Zimmer</button>
+    </div>
+    <!-- XRMode: xr bietet sowohl AR als auch VR an -->
     <a-scene
-      xr-mode-ui="XRMode: xr"
-      webxr="optionalFeatures: bounded-floor, hit-test"
-      renderer="toneMapping: neutral"
+      xr-mode-ui="XRMode: xr; enterARButton: #start-ar; enterVRButton: #start-vr"
+      loading-screen="backgroundColor: #17181a; dotsColor: #007fff"
+      webxr="optionalFeatures: bounded-floor, hit-test, plane-detection"
+      renderer="toneMapping: neutral; antialias: true; foveationLevel: 0; anisotropy: 4"
       light="defaultLightsEnabled: false"
       room
       planner

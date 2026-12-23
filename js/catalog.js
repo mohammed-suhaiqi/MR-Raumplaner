@@ -17,7 +17,6 @@ const CATALOG = [
 
 // null: Originalfarbe
 const COLORS = [null, '#EDEAE4', '#C9B08A', '#7F9B7A', '#1F7A8C', '#D9A032', '#B5533C', '#34373D'];
-const ACCENT = '#2BB3C9';
 
 function loadCatalog(onLoaded) {
   const loader = new THREE.GLTFLoader();
@@ -29,13 +28,17 @@ function loadCatalog(onLoaded) {
         onLoaded(entry);
       },
       undefined,
-      (error) => console.error(`Modell ${entry.id} konnte nicht geladen werden`, error)
+      (error) => {
+        console.error(`Modell ${entry.id} konnte nicht geladen werden`, error);
+        entry.failed = true;
+        onLoaded(entry);
+      }
     );
   });
 }
 
 function prepareModel(entry, model) {
-  model.rotation.y = THREE.MathUtils.degToRad(entry.turn || 0);
+  model.rotation.y = degToRad(entry.turn || 0);
   model.traverse((node) => {
     if (!node.isMesh) return;
     node.castShadow = node.receiveShadow = true;
@@ -64,41 +67,62 @@ function meanLight(image) {
   return Math.max(sum / 256, 0.01);
 }
 
-// Ersetzt den Farbton der Textur, behält aber Maserung und Schatten
-function makeTintable(material, uniforms) {
+// Ergänzt das Material um zwei Effekte: Umfärben (Maserung und Schatten bleiben) und ein blaues Hologramm für die Vorschau
+function extendMaterial(material, { hologram, ...tint }) {
+  const { meanLight: tintMean } = material.userData;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { tintMean: { value: material.userData.meanLight } });
+    Object.assign(shader.uniforms, tint, {
+      hologram,
+      hologramColor: { value: new THREE.Color(BLUE) },
+      tintMean: { value: tintMean ?? 1 },
+      ...(!tintMean && { tintAmount: { value: 0 } })
+    });
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 tintColor; uniform float tintAmount; uniform float tintMean;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 tintColor; uniform float tintAmount; uniform float tintMean; uniform float hologram; uniform vec3 hologramColor;`
+      )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
         float tintLight = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / tintMean;
         diffuseColor.rgb = mix(diffuseColor.rgb, tintColor * clamp(pow(tintLight, 0.6), 0.25, 1.15), tintAmount);`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `float rim = pow(1.0 - saturate(abs(dot(geometryViewDir, normal))), 2.0);
+        outgoingLight = mix(outgoingLight, outgoingLight * 0.4 + hologramColor * (0.22 + rim), hologram);
+        #include <opaque_fragment>`
       );
   };
-  material.customProgramCacheKey = () => 'tint';
+  material.customProgramCacheKey = () => 'furniture';
 }
 
-const ease = (from, to, delta, speed) => from + (to - from) * (1 - Math.exp((-delta * speed) / 1000));
-
 class Furniture {
-  constructor(entry, { x = 0, y = 0, z = 0, turn = 0, scale = 1, color = null } = {}) {
+  constructor(entry, { key = Math.random(), ...state } = {}) {
     this.entry = entry;
-    this.position = new THREE.Vector3(x, y, z);
-    this.turn = turn; // Bogenmaß
-    this.scale = scale;
+    this.key = key; // bleibt gleich, damit Rückgängig dasselbe Möbelstück wiederfindet
+    this.position = new THREE.Vector3();
+    this.scale = new THREE.Vector3();
+    this.size = entry.size.clone(); // sichtbare Größe in Metern
+    this.shape = new THREE.Vector3(1, 1, 1); // sichtbarer Faktor, gleitet zu scale
+    this.pop = 1; // 0: verschwunden, 1: in voller Größe; federt dazwischen
+    this.popSpeed = 0;
     this.glow = 0;
+    this.ghost = this.removed = this.hidden = false;
+    this.ground = 0; // Höhe des Bodens unter dem Möbelstück
+    this.colorGoal = new THREE.Color('#FFF');
+    this.effects = { tintColor: { value: new THREE.Color('#FFF') }, tintAmount: { value: 0 }, hologram: { value: 0 } };
 
     this.object = new THREE.Group();
     const body = entry.model.clone();
-    this.tint = { tintColor: { value: new THREE.Color() }, tintAmount: { value: 0 } };
     this.materials = new Map();
     body.traverse((node) => {
       if (!node.isMesh) return;
       if (!this.materials.has(node.material)) {
         const material = node.material.clone();
-        if (material.userData.meanLight) makeTintable(material, this.tint);
+        extendMaterial(material, this.effects);
         this.materials.set(node.material, material);
       }
       node.material = this.materials.get(node.material);
@@ -106,88 +130,104 @@ class Furniture {
 
     // Der Strahl prüft nur diese Box: schneller als tausende Dreiecke und leichter zu treffen
     const { x: width, y: height, z: depth } = entry.size;
-    this.proxy = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth));
-    this.proxy.position.y = height / 2;
+    this.proxy = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth).translate(0, height / 2, 0));
     this.proxy.visible = false;
     this.proxy.furniture = this;
+    // Etwas größer als das Möbelstück: Auf genau gleicher Tiefe flackerten Glas und Oberfläche ineinander
+    this.box = new GlassBox();
+    this.box.scale.copy(entry.size).addScalar(0.006);
+    this.box.position.y = 0.003;
+    this.contact = new ContactShadow(width, depth);
 
-    this.halo = new THREE.Mesh(
-      new THREE.PlaneGeometry(width + 0.4, depth + 0.4).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: Furniture.haloTexture(), transparent: true, opacity: 0, depthWrite: false, toneMapped: false })
-    );
-    this.halo.position.y = 0.008;
-
-    this.object.add(body, this.proxy, this.halo);
-    this.setColor(color);
-    this.animate(Infinity, false, false);
+    this.object.add(body, this.proxy, this.box, this.contact);
+    this.apply(state);
+    this.object.position.copy(this.position);
+    this.object.rotation.y = this.turn;
+    this.shape.copy(this.scale);
+    this.effects.tintColor.value.copy(this.colorGoal);
+    this.effects.tintAmount.value = this.color ? 1 : 0;
+    this.animate(0);
   }
 
-  static haloTexture() {
-    if (!Furniture.halo) {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 256;
-      const context = canvas.getContext('2d');
-      context.strokeStyle = ACCENT;
-      context.shadowColor = ACCENT;
-      context.shadowBlur = 22;
-      context.lineWidth = 7;
-      context.beginPath();
-      context.roundRect(28, 28, 200, 200, 22);
-      context.stroke();
-      context.stroke();
-      Furniture.halo = new THREE.CanvasTexture(canvas);
-      Furniture.halo.colorSpace = THREE.SRGBColorSpace;
-    }
-    return Furniture.halo;
+  // Ältere gespeicherte Zimmer kennen nur einen gemeinsamen Größenfaktor
+  apply({ x = 0, y = 0, z = 0, turn = 0, scale = 1, color = null }) {
+    this.position.set(x, y, z);
+    this.turn = turn; // Bogenmaß
+    this.scale.fromArray(Array.isArray(scale) ? scale : [scale, scale, scale]);
+    this.setColor(color);
   }
 
   setColor(color) {
     this.color = color;
-    if (color) this.tint.tintColor.value.set(color);
-    this.tint.tintAmount.value = color ? 1 : 0;
+    if (color) this.colorGoal.set(color);
   }
 
   setGhost(ghost) {
-    this.materials.forEach((material) => {
-      material.transparent = ghost;
-      material.opacity = ghost ? 0.6 : 1;
-      material.needsUpdate = true;
-    });
+    this.ghost = ghost;
+    if (ghost) this.effects.hologram.value = 1;
   }
 
-  // Alle Änderungen gleiten zum Zielwert, statt zu springen
-  animate(delta, hovered, selected) {
-    const { position, rotation, scale } = this.object;
-    const amount = 1 - Math.exp((-delta * 18) / 1000);
-    position.lerp(this.position, amount);
-    rotation.y = ease(rotation.y, this.turn, delta, 16);
-    scale.setScalar(ease(scale.x, this.scale, delta, 14));
-    this.glow = ease(this.glow, selected ? 1 : hovered ? 0.6 : 0, delta, 12);
-    this.halo.material.opacity = this.glow;
-    this.halo.visible = this.glow > 0.01;
-    // Aufhellen statt einfärben, damit die gewählte Farbe erkennbar bleibt
-    this.materials.forEach((material) => material.color.setScalar(1 + this.glow * 0.15));
+  // Wächst aus dem Boden
+  appear() {
+    this.pop = 0;
   }
 
-  // Halbe Ausdehnung entlang der Raumachsen, auch bei gedrehten Möbeln
+  // Alle Änderungen gleiten zum Zielwert, statt zu springen. held: folgt gerade der Hand, dann fast ohne Verzug.
+  // Gibt true zurück, solange sich die Form bewegt.
+  animate(delta, { hovered, selected, held } = {}) {
+    const { object, position, shape, scale, effects } = this;
+    const away = this.removed || this.hidden;
+    const moving =
+      Math.abs((away ? 0 : 1) - this.pop) + Math.abs(this.popSpeed) > 0.002 ||
+      object.position.distanceToSquared(position) + shape.distanceToSquared(scale) > 1e-8 ||
+      Math.abs(object.rotation.y - this.turn) > 1e-4;
+
+    const speed = held ? 60 : 14;
+    object.position.lerp(position, 1 - Math.exp((-delta * speed) / 1000));
+    object.rotation.y = ease(object.rotation.y, this.turn, delta, speed);
+    shape.lerp(scale, 1 - Math.exp((-delta * speed) / 1000));
+    if (away) {
+      this.pop = ease(this.pop, 0, delta, 16);
+      this.popSpeed = 0;
+    } else {
+      const step = Math.min(delta, 30) / 1000;
+      this.popSpeed += ((1 - this.pop) * 800 - this.popSpeed * 42) * step;
+      this.pop += this.popSpeed * step;
+    }
+    object.visible = this.pop > 0.03;
+    object.scale.copy(shape).multiplyScalar(Math.max(this.pop, 0.001));
+    this.size.copy(this.entry.size).multiply(shape);
+
+    this.proxy.scale.setScalar(hovered ? 1.03 : 1); // hält den Strahl am Rand etwas fest, damit nichts flackert
+    this.glow = ease(this.glow, this.removed ? 0 : selected ? 1 : hovered ? 0.6 : 0, delta, 12);
+    this.box.set(this.size, this.glow, this.ghost ? 0.16 : 0.06);
+    this.contact.place(object, this.ground);
+    effects.hologram.value = ease(effects.hologram.value, this.ghost || this.removed ? 1 : 0, delta, 7);
+    effects.tintAmount.value = ease(effects.tintAmount.value, this.color ? 1 : 0, delta, 12);
+    effects.tintColor.value.lerp(this.colorGoal, 1 - Math.exp((-delta * 12) / 1000));
+    return moving;
+  }
+
+  // Halbe Ausdehnung entlang der Raumachsen (y: ganze Höhe), auch bei gedrehten Möbeln
   get extent() {
-    const { x, z } = this.entry.size;
+    const x = (this.entry.size.x * this.scale.x) / 2;
+    const z = (this.entry.size.z * this.scale.z) / 2;
     const cos = Math.abs(Math.cos(this.turn));
     const sin = Math.abs(Math.sin(this.turn));
-    return { x: ((cos * x + sin * z) * this.scale) / 2, z: ((sin * x + cos * z) * this.scale) / 2 };
+    return { x: cos * x + sin * z, y: this.entry.size.y * this.scale.y, z: sin * x + cos * z };
   }
 
   toState() {
     const { x, y, z } = this.position;
-    return { id: this.entry.id, x, y, z, turn: this.turn, scale: this.scale, color: this.color };
+    return { key: this.key, id: this.entry.id, x, y, z, turn: this.turn, scale: this.scale.toArray(), color: this.color };
   }
 
   dispose() {
     this.object.removeFromParent();
     this.materials.forEach((material) => material.dispose());
     this.proxy.geometry.dispose();
-    this.halo.geometry.dispose();
-    this.halo.material.dispose();
+    this.box.material.dispose();
+    this.contact.material.dispose();
   }
 }
 
@@ -210,7 +250,7 @@ class ThumbnailStudio {
     const radius = entry.size.length() / 2;
     const direction = new THREE.Vector3(0.55, 0.38, 1).normalize();
     const centre = new THREE.Vector3(0, entry.size.y / 2, 0);
-    this.camera.position.copy(centre).addScaledVector(direction, radius / Math.sin(THREE.MathUtils.degToRad(11.5)));
+    this.camera.position.copy(centre).addScaledVector(direction, radius / Math.sin(degToRad(11.5)));
     this.camera.lookAt(centre);
     this.renderer.render(this.scene, this.camera);
     model.removeFromParent();
